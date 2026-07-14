@@ -1,0 +1,27 @@
+site_name: hawkbit-cli
+site_description: CLI client for Eclipse hawkBit Management API
+repo_url: https://github.com/pffmachado/hawkbit-cli
+repo_name: pffmachado/hawkbit-cli
+theme:
+  name: readthedocs
+markdown_extensions:
+  - admonition
+  - toc:
+      permalink: true
+  - tables
+  - fenced_code
+nav:
+  - Home: index.md
+  - Getting Started: getting-started.md
+  - Configuration: configuration.md
+  - Commands:
+      - Overview: commands/index.md
+      - Config: commands/config.md
+      - Targets: commands/targets.md
+      - Distributions: commands/distributions.md
+      - Modules: commands/modules.md
+      - Rollouts: commands/rollouts.md
+      - Deployment: commands/deployment.md
+  - Examples: examples.md
+  - CI, Binaries, and Releases: ci-releases.md
+  - Publish to GitHub Pages: publishing-docs.md
