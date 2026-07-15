@@ -121,6 +121,37 @@ class HawkbitManagementClient:
     def get_target(self, target_id: str) -> dict[str, Any]:
         return self._get(f"/rest/v1/targets/{target_id}")
 
+    def delete_target(self, target_id: str) -> dict[str, Any]:
+        return self._delete(f"/rest/v1/targets/{target_id}")
+
+    def list_target_filters(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        q: str | None = None,
+        sort: str | None = None,
+    ) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {"limit": limit, "offset": offset}
+        if q:
+            params["q"] = q
+        if sort:
+            params["sort"] = sort
+        data = self._get("/rest/v1/targetfilters", params=params)
+        return self._extract_items(data)
+
+    def get_target_filter(self, filter_id: int) -> dict[str, Any]:
+        return self._get(f"/rest/v1/targetfilters/{filter_id}")
+
+    def create_target_filter(self, *, name: str, query: str) -> dict[str, Any]:
+        payload = {"name": name, "query": query}
+        result = self._post("/rest/v1/targetfilters", payload)
+        if isinstance(result, dict):
+            return result
+        return {}
+
+    def delete_target_filter(self, filter_id: int) -> dict[str, Any]:
+        return self._delete(f"/rest/v1/targetfilters/{filter_id}")
+
     def list_distributions(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
         data = self._get("/rest/v1/distributionsets", params={"limit": limit, "offset": offset})
         return self._extract_items(data)
@@ -146,8 +177,79 @@ class HawkbitManagementClient:
         data = self._get("/rest/v1/rollouts", params={"limit": limit, "offset": offset})
         return self._extract_items(data)
 
+    def create_rollout(
+        self,
+        *,
+        name: str,
+        distribution_set_id: int,
+        target_filter_query: str,
+        description: str | None = None,
+        amount_groups: int | None = None,
+        action_type: str | None = None,
+        start_at: int | None = None,
+        forcetime: int | None = None,
+        dynamic: bool | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "name": name,
+            "distributionSetId": distribution_set_id,
+            "targetFilterQuery": target_filter_query,
+        }
+        if description is not None:
+            payload["description"] = description
+        if amount_groups is not None:
+            payload["amountGroups"] = amount_groups
+        if action_type is not None:
+            payload["type"] = action_type
+        if start_at is not None:
+            payload["startAt"] = start_at
+        if forcetime is not None:
+            payload["forcetime"] = forcetime
+        if dynamic is not None:
+            payload["dynamic"] = dynamic
+        result = self._post("/rest/v1/rollouts", payload)
+        if isinstance(result, dict):
+            return result
+        return {}
+
     def get_target_assigned_distribution(self, target_id: str) -> dict[str, Any]:
         return self._get(f"/rest/v1/targets/{target_id}/assignedDS")
+
+    def list_target_actions(
+        self,
+        target_id: str,
+        limit: int = 50,
+        offset: int = 0,
+        q: str | None = None,
+        sort: str | None = None,
+    ) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {"limit": limit, "offset": offset}
+        if q:
+            params["q"] = q
+        if sort:
+            params["sort"] = sort
+        data = self._get(f"/rest/v1/targets/{target_id}/actions", params=params)
+        return self._extract_items(data)
+
+    def get_target_action(self, target_id: str, action_id: int) -> dict[str, Any]:
+        return self._get(f"/rest/v1/targets/{target_id}/actions/{action_id}")
+
+    def list_target_action_status(
+        self,
+        target_id: str,
+        action_id: int,
+        limit: int = 50,
+        offset: int = 0,
+        sort: str | None = None,
+    ) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {"limit": limit, "offset": offset}
+        if sort:
+            params["sort"] = sort
+        data = self._get(
+            f"/rest/v1/targets/{target_id}/actions/{action_id}/status",
+            params=params,
+        )
+        return self._extract_items(data)
 
     def assign_distribution_to_target(
         self,

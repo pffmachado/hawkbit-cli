@@ -55,11 +55,18 @@ After this, `hawkbit targets list` automatically uses the active profile
 ```bash
 hawkbit targets list --profile default
 hawkbit targets get <target-id> --profile default -o table
+hawkbit targets delete-inactive --days 30 --dry-run --profile default -o table
+hawkbit targets delete-inactive --by-inactive-flag --execute --profile default -o table
+hawkbit target-filters list --profile default -o table
+hawkbit target-filters create --name prod-filter --query 'name==prod-*'
 hawkbit distributions list --profile default
 hawkbit modules list --profile default
 hawkbit modules delete <module-id> --profile default
 hawkbit rollouts list --profile default
+hawkbit rollouts create --name rollout-a --distribution-set-id 33 --target-filter-query 'name==prod-*'
 hawkbit deployment get <target-id> --profile default -o table
+hawkbit deployment history <target-id> --profile default -o table
+hawkbit deployment progress <target-id> <action-id> --profile default -o table
 hawkbit deployment assign <target-id> <distribution-id> --type forced
 hawkbit deployment assign <target-id> --module-name my-fw --artifact ./firmware-update.fw --version 1.0.0
 hawkbit deployment remove <target-id>
@@ -90,8 +97,9 @@ hawkbit targets list \
 ```
 
 `-o table` is available on all commands that return data (`config show`, `config path`,
-`config list`, `config current`, `targets list/get`, `distributions list`, `modules list`, `rollouts list`,
-`deployment get/assign/remove`, `modules delete`, `distributions delete`).
+`config list`, `config current`, `targets list/get/delete-inactive`, `target-filters list/get/create/delete`,
+`distributions list`, `modules list`, `rollouts list/create`,
+`deployment get/history/progress/assign/remove`, `modules delete`, `distributions delete`).
 
 ### Default distribution flow
 
@@ -169,4 +177,25 @@ make build-binary
 - Artifacts are available in the workflow run as:
   - `hawkbit-linux-x86_64`
   - `hawkbit-windows-x86_64.exe`
-- Pushing a tag like `v0.1.0` publishes those executable files directly as GitHub Release assets.
+- Pushing a tag like `v0.2.0` publishes those executable files directly as GitHub Release assets.
+
+## Docker and Kubernetes usage
+
+Build a local image:
+
+```bash
+docker build -t hawkbit-cli:local .
+```
+
+Run commands from the container:
+
+```bash
+docker run --rm hawkbit-cli:local --help
+docker run --rm hawkbit-cli:local targets list \
+  --management-url https://hawkbit.example.com \
+  --username admin \
+  --password admin
+```
+
+This is useful in Kubernetes (for example in `Job`/`CronJob`) where the container executes a
+single `hawkbit` command and exits.

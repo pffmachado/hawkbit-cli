@@ -1,6 +1,7 @@
 import json
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -133,6 +134,7 @@ def test_management_command_without_profile(monkeypatch) -> None:
     assert result.exit_code == 0
     payload = json.loads(result.stdout)
     assert payload[0]["controllerId"] == "device-01"
+    assert payload[0]["inactive"] is None
 
 
 def test_management_table_output(monkeypatch) -> None:
@@ -157,6 +159,7 @@ def test_management_table_output(monkeypatch) -> None:
                     "controllerId": "device-01",
                     "name": "Device 01",
                     "updateStatus": "registered",
+                    "pollStatus": {"overdue": True},
                     "address": "http://10.0.0.1",
                 }
             ]
@@ -183,6 +186,7 @@ def test_management_table_output(monkeypatch) -> None:
     )
     assert result.exit_code == 0
     assert "controllerId" in result.stdout
+    assert "inactive" in result.stdout
     assert "device-01" in result.stdout
 
 
@@ -363,6 +367,379 @@ def test_targets_get_table_output(monkeypatch) -> None:
     assert "device-01" in result.stdout
 
 
+def test_targets_delete_inactive_dry_run(monkeypatch) -> None:
+    class FakeManagementClient:
+        def __init__(
+            self,
+            base_url: str,
+            username: str,
+            password: str,
+            verify_ssl: bool = True,
+            timeout: float = 20.0,
+            client=None,
+        ) -> None:
+            assert base_url == "https://mgmt.example.test"
+            assert username == "admin"
+            assert password == "admin"
+
+        def list_targets(self, limit: int = 50, offset: int = 0):
+            assert limit == 200
+            assert offset == 0
+            return [
+                {"controllerId": "old-1", "lastControllerRequestAt": 0},
+                {
+                    "controllerId": "new-1",
+                    "lastControllerRequestAt": int(time.time() * 1000),
+                },
+            ]
+
+        def delete_target(self, target_id: str):
+            raise AssertionError(f"delete_target should not be called in dry-run: {target_id}")
+
+        def close(self) -> None:
+            return
+
+    monkeypatch.setattr("hawkbit_cli.cli.HawkbitManagementClient", FakeManagementClient)
+    result = runner.invoke(
+        app,
+        [
+            "targets",
+            "delete-inactive",
+            "--hours",
+            "1",
+            "--dry-run",
+            "--management-url",
+            "https://mgmt.example.test",
+            "--username",
+            "admin",
+            "--password",
+            "admin",
+        ],
+    )
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert payload["dryRun"] is True
+    assert payload["matched"] == 1
+    assert payload["deleted"] == 0
+    assert payload["targets"][0]["controllerId"] == "old-1"
+
+
+def test_targets_delete_inactive_execute(monkeypatch) -> None:
+    class FakeManagementClient:
+        deleted: list[str] = []
+
+        def __init__(
+            self,
+            base_url: str,
+            username: str,
+            password: str,
+            verify_ssl: bool = True,
+            timeout: float = 20.0,
+            client=None,
+        ) -> None:
+            assert base_url == "https://mgmt.example.test"
+            assert username == "admin"
+            assert password == "admin"
+
+        def list_targets(self, limit: int = 50, offset: int = 0):
+            if offset == 0:
+                return [
+                    {"controllerId": "never-seen", "lastControllerRequestAt": None},
+                    {"controllerId": "old-1", "lastControllerRequestAt": 0},
+                ]
+            return []
+
+        def delete_target(self, target_id: str):
+            self.deleted.append(target_id)
+            return {}
+
+        def close(self) -> None:
+            return
+
+    monkeypatch.setattr("hawkbit_cli.cli.HawkbitManagementClient", FakeManagementClient)
+    result = runner.invoke(
+        app,
+        [
+            "targets",
+            "delete-inactive",
+            "--days",
+            "1",
+            "--exclude-never-seen",
+            "--execute",
+            "--management-url",
+            "https://mgmt.example.test",
+            "--username",
+            "admin",
+            "--password",
+            "admin",
+        ],
+    )
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert payload["matched"] == 1
+    assert payload["deleted"] == 1
+    assert payload["deletedIds"] == ["old-1"]
+
+
+def test_targets_delete_inactive_by_inactive_flag(monkeypatch) -> None:
+    class FakeManagementClient:
+        deleted: list[str] = []
+
+        def __init__(
+            self,
+            base_url: str,
+            username: str,
+            password: str,
+            verify_ssl: bool = True,
+            timeout: float = 20.0,
+            client=None,
+        ) -> None:
+            assert base_url == "https://mgmt.example.test"
+            assert username == "admin"
+            assert password == "admin"
+
+        def list_targets(self, limit: int = 50, offset: int = 0):
+            if offset == 0:
+                return [
+                    {"controllerId": "inactive-a", "pollStatus": {"overdue": True}},
+                    {"controllerId": "active-a", "pollStatus": {"overdue": False}},
+                    {"controllerId": "inactive-b", "inactive": True},
+                ]
+            return []
+
+        def delete_target(self, target_id: str):
+            self.deleted.append(target_id)
+            return {}
+
+        def close(self) -> None:
+            return
+
+    monkeypatch.setattr("hawkbit_cli.cli.HawkbitManagementClient", FakeManagementClient)
+    result = runner.invoke(
+        app,
+        [
+            "targets",
+            "delete-inactive",
+            "--by-inactive-flag",
+            "--execute",
+            "--management-url",
+            "https://mgmt.example.test",
+            "--username",
+            "admin",
+            "--password",
+            "admin",
+        ],
+    )
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert payload["selectionMode"] == "inactiveFlag"
+    assert payload["cutoff"] is None
+    assert payload["matched"] == 2
+    assert payload["deleted"] == 2
+    assert payload["deletedIds"] == ["inactive-a", "inactive-b"]
+
+
+def test_target_filters_list(monkeypatch) -> None:
+    class FakeManagementClient:
+        def __init__(
+            self,
+            base_url: str,
+            username: str,
+            password: str,
+            verify_ssl: bool = True,
+            timeout: float = 20.0,
+            client=None,
+        ) -> None:
+            assert base_url == "https://mgmt.example.test"
+            assert username == "admin"
+            assert password == "admin"
+
+        def list_target_filters(
+            self,
+            limit: int = 50,
+            offset: int = 0,
+            q: str | None = None,
+            sort: str | None = None,
+        ):
+            assert limit == 25
+            assert offset == 10
+            assert q == "name==prod*"
+            assert sort == "id:DESC"
+            return [{"id": 7, "name": "prod"}]
+
+        def close(self) -> None:
+            return
+
+    monkeypatch.setattr("hawkbit_cli.cli.HawkbitManagementClient", FakeManagementClient)
+    result = runner.invoke(
+        app,
+        [
+            "target-filters",
+            "list",
+            "--limit",
+            "25",
+            "--offset",
+            "10",
+            "--q",
+            "name==prod*",
+            "--sort",
+            "id:DESC",
+            "--management-url",
+            "https://mgmt.example.test",
+            "--username",
+            "admin",
+            "--password",
+            "admin",
+        ],
+    )
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert payload[0]["id"] == 7
+
+
+def test_target_filters_create_and_delete(monkeypatch) -> None:
+    class FakeManagementClient:
+        def __init__(
+            self,
+            base_url: str,
+            username: str,
+            password: str,
+            verify_ssl: bool = True,
+            timeout: float = 20.0,
+            client=None,
+        ) -> None:
+            assert base_url == "https://mgmt.example.test"
+            assert username == "admin"
+            assert password == "admin"
+
+        def create_target_filter(self, *, name: str, query: str):
+            assert name == "prod-filter"
+            assert query == "name==prod-*"
+            return {"id": 8, "name": name}
+
+        def delete_target_filter(self, filter_id: int):
+            assert filter_id == 8
+            return {}
+
+        def close(self) -> None:
+            return
+
+    monkeypatch.setattr("hawkbit_cli.cli.HawkbitManagementClient", FakeManagementClient)
+    create_result = runner.invoke(
+        app,
+        [
+            "target-filters",
+            "create",
+            "--name",
+            "prod-filter",
+            "--query",
+            "name==prod-*",
+            "--management-url",
+            "https://mgmt.example.test",
+            "--username",
+            "admin",
+            "--password",
+            "admin",
+        ],
+    )
+    assert create_result.exit_code == 0
+    created_payload = json.loads(create_result.stdout)
+    assert created_payload["id"] == 8
+
+    delete_result = runner.invoke(
+        app,
+        [
+            "target-filters",
+            "delete",
+            "8",
+            "--management-url",
+            "https://mgmt.example.test",
+            "--username",
+            "admin",
+            "--password",
+            "admin",
+        ],
+    )
+    assert delete_result.exit_code == 0
+    deleted_payload = json.loads(delete_result.stdout)
+    assert deleted_payload["deleted"] is True
+    assert deleted_payload["targetFilterId"] == 8
+
+
+def test_rollouts_create(monkeypatch) -> None:
+    class FakeManagementClient:
+        def __init__(
+            self,
+            base_url: str,
+            username: str,
+            password: str,
+            verify_ssl: bool = True,
+            timeout: float = 20.0,
+            client=None,
+        ) -> None:
+            assert base_url == "https://mgmt.example.test"
+            assert username == "admin"
+            assert password == "admin"
+
+        def create_rollout(
+            self,
+            *,
+            name: str,
+            distribution_set_id: int,
+            target_filter_query: str,
+            description: str | None = None,
+            amount_groups: int | None = None,
+            action_type: str | None = None,
+            start_at: int | None = None,
+            forcetime: int | None = None,
+            dynamic: bool | None = None,
+        ):
+            assert name == "rollout-a"
+            assert distribution_set_id == 33
+            assert target_filter_query == "name==prod-*"
+            assert description == "Prod rollout"
+            assert amount_groups == 3
+            assert action_type == "forced"
+            assert dynamic is True
+            assert start_at is None
+            assert forcetime is None
+            return {"id": 88, "name": name}
+
+        def close(self) -> None:
+            return
+
+    monkeypatch.setattr("hawkbit_cli.cli.HawkbitManagementClient", FakeManagementClient)
+    result = runner.invoke(
+        app,
+        [
+            "rollouts",
+            "create",
+            "--name",
+            "rollout-a",
+            "--distribution-set-id",
+            "33",
+            "--target-filter-query",
+            "name==prod-*",
+            "--description",
+            "Prod rollout",
+            "--amount-groups",
+            "3",
+            "--type",
+            "forced",
+            "--dynamic",
+            "--management-url",
+            "https://mgmt.example.test",
+            "--username",
+            "admin",
+            "--password",
+            "admin",
+        ],
+    )
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert payload["id"] == 88
+
+
 def test_deployment_get_table_output(monkeypatch) -> None:
     class FakeManagementClient:
         def __init__(
@@ -465,6 +842,129 @@ def test_deployment_assign_with_type_and_weight(monkeypatch) -> None:
     payload = json.loads(result.stdout)
     assert payload["distributionSetId"] == 300
     assert payload["assigned"]["id"] == 300
+
+
+def test_deployment_history(monkeypatch) -> None:
+    class FakeManagementClient:
+        def __init__(
+            self,
+            base_url: str,
+            username: str,
+            password: str,
+            verify_ssl: bool = True,
+            timeout: float = 20.0,
+            client=None,
+        ) -> None:
+            assert base_url == "https://mgmt.example.test"
+            assert username == "admin"
+            assert password == "admin"
+
+        def list_target_actions(
+            self,
+            target_id: str,
+            limit: int = 50,
+            offset: int = 0,
+            q: str | None = None,
+            sort: str | None = None,
+        ):
+            assert target_id == "device-01"
+            assert limit == 10
+            assert offset == 0
+            assert q == "active==true"
+            assert sort == "id:DESC"
+            return [{"id": 77, "type": "update", "active": True}]
+
+        def close(self) -> None:
+            return
+
+    monkeypatch.setattr("hawkbit_cli.cli.HawkbitManagementClient", FakeManagementClient)
+    result = runner.invoke(
+        app,
+        [
+            "deployment",
+            "history",
+            "device-01",
+            "--q",
+            "active==true",
+            "--limit",
+            "10",
+            "--sort",
+            "id:DESC",
+            "--management-url",
+            "https://mgmt.example.test",
+            "--username",
+            "admin",
+            "--password",
+            "admin",
+        ],
+    )
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert payload[0]["id"] == 77
+
+
+def test_deployment_progress(monkeypatch) -> None:
+    class FakeManagementClient:
+        def __init__(
+            self,
+            base_url: str,
+            username: str,
+            password: str,
+            verify_ssl: bool = True,
+            timeout: float = 20.0,
+            client=None,
+        ) -> None:
+            assert base_url == "https://mgmt.example.test"
+            assert username == "admin"
+            assert password == "admin"
+
+        def get_target_action(self, target_id: str, action_id: int):
+            assert target_id == "device-01"
+            assert action_id == 77
+            return {"id": 77, "type": "update", "active": True}
+
+        def list_target_action_status(
+            self,
+            target_id: str,
+            action_id: int,
+            limit: int = 50,
+            offset: int = 0,
+            sort: str | None = None,
+        ):
+            assert target_id == "device-01"
+            assert action_id == 77
+            assert limit == 5
+            assert offset == 0
+            assert sort == "createdAt:DESC"
+            return [{"id": 90, "type": "running"}]
+
+        def close(self) -> None:
+            return
+
+    monkeypatch.setattr("hawkbit_cli.cli.HawkbitManagementClient", FakeManagementClient)
+    result = runner.invoke(
+        app,
+        [
+            "deployment",
+            "progress",
+            "device-01",
+            "77",
+            "--limit",
+            "5",
+            "--sort",
+            "createdAt:DESC",
+            "--management-url",
+            "https://mgmt.example.test",
+            "--username",
+            "admin",
+            "--password",
+            "admin",
+        ],
+    )
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert payload["action"]["id"] == 77
+    assert payload["progress"][0]["id"] == 90
 
 
 def test_deployment_assign_full_flow(monkeypatch) -> None:

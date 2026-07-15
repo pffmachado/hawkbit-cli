@@ -4,6 +4,7 @@ import json
 import os
 import sys
 from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -81,6 +82,12 @@ deployment_app = typer.Typer(
     no_args_is_help=True,
     invoke_without_command=True,
 )
+target_filters_app = typer.Typer(
+    help="Target filter operations.",
+    context_settings=HELP_CONTEXT,
+    no_args_is_help=True,
+    invoke_without_command=True,
+)
 
 app.add_typer(config_app, name="config")
 app.add_typer(targets_app, name="targets")
@@ -88,6 +95,7 @@ app.add_typer(distributions_app, name="distributions")
 app.add_typer(modules_app, name="modules")
 app.add_typer(rollouts_app, name="rollouts")
 app.add_typer(deployment_app, name="deployment")
+app.add_typer(target_filters_app, name="target-filters")
 
 
 def _echo_json(payload: dict[str, Any] | list[dict[str, Any]]) -> None:
@@ -136,6 +144,36 @@ def _echo_object(payload: dict[str, Any], output: Literal["json", "table"]) -> N
             display = str(value)
         table.add_row(str(key), display)
     Console().print(table)
+
+
+def _parse_timestamp(value: Any) -> datetime | None:
+    if isinstance(value, (int, float)):
+        seconds = float(value) / 1000.0 if value > 1_000_000_000_000 else float(value)
+        try:
+            return datetime.fromtimestamp(seconds, tz=UTC)
+        except (OverflowError, OSError, ValueError):
+            return None
+    if isinstance(value, str):
+        candidate = value.strip()
+        if not candidate:
+            return None
+        try:
+            return datetime.fromisoformat(candidate.replace("Z", "+00:00")).astimezone(UTC)
+        except ValueError:
+            return None
+    return None
+
+
+def _target_inactive_value(target: dict[str, Any]) -> bool | None:
+    inactive = target.get("inactive")
+    if isinstance(inactive, bool):
+        return inactive
+    poll_status = target.get("pollStatus")
+    if isinstance(poll_status, dict):
+        overdue = poll_status.get("overdue")
+        if isinstance(overdue, bool):
+            return overdue
+    return None
 
 
 def _effective_profile_name(profile_name: str | None) -> str | None:
@@ -287,6 +325,11 @@ def rollouts_root(ctx: typer.Context) -> None:
 
 @deployment_app.callback(invoke_without_command=True)
 def deployment_root(ctx: typer.Context) -> None:
+    _show_group_help(ctx)
+
+
+@target_filters_app.callback(invoke_without_command=True)
+def target_filters_root(ctx: typer.Context) -> None:
     _show_group_help(ctx)
 
 
@@ -452,10 +495,21 @@ def targets_list(
     """List targets from the hawkBit Management API."""
     client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
     try:
+        targets = client.list_targets(limit=limit, offset=offset)
+        enriched_targets = [
+            {**target, "inactive": _target_inactive_value(target)} for target in targets
+        ]
         _echo_list(
-            client.list_targets(limit=limit, offset=offset),
+            enriched_targets,
             output,
-            ("controllerId", "name", "updateStatus", "lastControllerRequestAt", "address"),
+            (
+                "controllerId",
+                "name",
+                "updateStatus",
+                "inactive",
+                "lastControllerRequestAt",
+                "address",
+            ),
         )
     finally:
         client.close()
@@ -476,6 +530,229 @@ def targets_get(
     client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
     try:
         _echo_object(client.get_target(target_id), output)
+    finally:
+        client.close()
+
+
+@targets_app.command("delete-inactive")
+def targets_delete_inactive(
+    months: int = typer.Option(0, min=0),
+    days: int = typer.Option(0, min=0),
+    hours: int = typer.Option(0, min=0),
+    by_inactive_flag: bool = typer.Option(
+        False,
+        "--by-inactive-flag/--by-last-seen",
+        help="Match targets by inactive flag instead of last seen timestamp.",
+    ),
+    include_never_seen: bool = typer.Option(
+        True,
+        "--include-never-seen/--exclude-never-seen",
+        help="Also delete targets without lastControllerRequestAt.",
+    ),
+    dry_run: bool = typer.Option(
+        False,
+        "--dry-run/--execute",
+        help="Preview matched targets without deleting them.",
+    ),
+    profile: str | None = typer.Option(None),
+    management_url: str | None = typer.Option(None),
+    username: str | None = typer.Option(None),
+    password: str | None = typer.Option(None, hide_input=True),
+    oidc_token: str | None = typer.Option(None, hide_input=True),
+    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
+    page_size: int = typer.Option(200, min=1),
+) -> None:
+    """Delete targets inactive for at least the given duration."""
+    total_hours = hours + (days * 24) + (months * 30 * 24)
+    if not by_inactive_flag and total_hours <= 0:
+        raise HawkbitCliError(
+            "Provide at least one positive duration: --months, --days, or --hours."
+        )
+
+    now = datetime.now(UTC)
+    cutoff = None if by_inactive_flag else now - timedelta(hours=total_hours)
+
+    client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
+    try:
+        offset = 0
+        scanned = 0
+        candidates: list[dict[str, Any]] = []
+        deleted_ids: list[str] = []
+
+        while True:
+            page = client.list_targets(limit=page_size, offset=offset)
+            if not page:
+                break
+            scanned += len(page)
+            for target in page:
+                target_id = target.get("controllerId")
+                if not isinstance(target_id, str) or not target_id:
+                    continue
+                if by_inactive_flag:
+                    if _target_inactive_value(target) is True:
+                        candidates.append(
+                            {
+                                "controllerId": target_id,
+                                "name": target.get("name"),
+                                "lastControllerRequestAt": target.get("lastControllerRequestAt"),
+                                "inactiveSinceHours": None,
+                                "inactive": True,
+                            }
+                        )
+                    continue
+                last_seen = _parse_timestamp(target.get("lastControllerRequestAt"))
+                if last_seen is None:
+                    if include_never_seen:
+                        candidates.append(
+                            {
+                                "controllerId": target_id,
+                                "name": target.get("name"),
+                                "lastControllerRequestAt": target.get("lastControllerRequestAt"),
+                                "inactiveSinceHours": None,
+                            }
+                        )
+                    continue
+
+                if last_seen <= cutoff:
+                    inactive_hours = int((now - last_seen).total_seconds() // 3600)
+                    candidates.append(
+                        {
+                            "controllerId": target_id,
+                            "name": target.get("name"),
+                            "lastControllerRequestAt": target.get("lastControllerRequestAt"),
+                            "inactiveSinceHours": inactive_hours,
+                            "inactive": _target_inactive_value(target),
+                        }
+                    )
+            if len(page) < page_size:
+                break
+            offset += page_size
+
+        if not dry_run:
+            for candidate in candidates:
+                target_id = candidate["controllerId"]
+                client.delete_target(target_id)
+                deleted_ids.append(target_id)
+
+        payload = {
+            "months": months,
+            "days": days,
+            "hours": hours,
+            "selectionMode": "inactiveFlag" if by_inactive_flag else "lastSeen",
+            "cutoff": cutoff.isoformat() if cutoff is not None else None,
+            "dryRun": dry_run,
+            "includeNeverSeen": include_never_seen,
+            "scanned": scanned,
+            "matched": len(candidates),
+            "deleted": len(deleted_ids),
+            "deletedIds": deleted_ids,
+            "targets": candidates,
+        }
+        _echo_object(payload, output)
+    finally:
+        client.close()
+
+
+@target_filters_app.command("list")
+def target_filters_list(
+    q: str | None = typer.Option(
+        None,
+        help="Optional FIQL filter query.",
+    ),
+    sort: str | None = typer.Option(
+        None,
+        help="Optional sort expression (example: id:DESC).",
+    ),
+    profile: str | None = typer.Option(None),
+    management_url: str | None = typer.Option(None),
+    username: str | None = typer.Option(None),
+    password: str | None = typer.Option(None, hide_input=True),
+    oidc_token: str | None = typer.Option(None, hide_input=True),
+    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
+    limit: int = typer.Option(50, min=1),
+    offset: int = typer.Option(0, min=0),
+) -> None:
+    """List target filters."""
+    client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
+    try:
+        _echo_list(
+            client.list_target_filters(limit=limit, offset=offset, q=q, sort=sort),
+            output,
+            (
+                "id",
+                "name",
+                "query",
+                "autoAssignDistributionSet",
+                "autoAssignActionType",
+                "autoAssignWeight",
+            ),
+        )
+    finally:
+        client.close()
+
+
+@target_filters_app.command("get")
+def target_filters_get(
+    filter_id: int,
+    profile: str | None = typer.Option(None),
+    management_url: str | None = typer.Option(None),
+    username: str | None = typer.Option(None),
+    password: str | None = typer.Option(None, hide_input=True),
+    oidc_token: str | None = typer.Option(None, hide_input=True),
+    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
+) -> None:
+    """Get a target filter by id."""
+    client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
+    try:
+        _echo_object(client.get_target_filter(filter_id), output)
+    finally:
+        client.close()
+
+
+@target_filters_app.command("create")
+def target_filters_create(
+    name: str = typer.Option(...),
+    query: str = typer.Option(...),
+    profile: str | None = typer.Option(None),
+    management_url: str | None = typer.Option(None),
+    username: str | None = typer.Option(None),
+    password: str | None = typer.Option(None, hide_input=True),
+    oidc_token: str | None = typer.Option(None, hide_input=True),
+    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
+) -> None:
+    """Create a target filter."""
+    client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
+    try:
+        _echo_object(
+            client.create_target_filter(name=name, query=query),
+            output,
+        )
+    finally:
+        client.close()
+
+
+@target_filters_app.command("delete")
+def target_filters_delete(
+    filter_id: int,
+    profile: str | None = typer.Option(None),
+    management_url: str | None = typer.Option(None),
+    username: str | None = typer.Option(None),
+    password: str | None = typer.Option(None, hide_input=True),
+    oidc_token: str | None = typer.Option(None, hide_input=True),
+    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
+) -> None:
+    """Delete a target filter by id."""
+    client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
+    try:
+        result = client.delete_target_filter(filter_id)
+        payload = {"targetFilterId": filter_id, "deleted": True}
+        payload.update(result)
+        _echo_object(payload, output)
     finally:
         client.close()
 
@@ -698,6 +975,56 @@ def rollouts_list(
         client.close()
 
 
+@rollouts_app.command("create")
+def rollouts_create(
+    name: str = typer.Option(...),
+    distribution_set_id: int = typer.Option(..., "--distribution-set-id"),
+    target_filter_query: str = typer.Option(..., "--target-filter-query"),
+    description: str | None = typer.Option(None),
+    amount_groups: int | None = typer.Option(None, "--amount-groups", min=1),
+    action_type: Literal["forced", "soft", "timeforced", "downloadonly"] | None = typer.Option(
+        None,
+        "--type",
+    ),
+    start_at: int | None = typer.Option(
+        None,
+        help="Epoch milliseconds to schedule rollout start.",
+    ),
+    forcetime: int | None = typer.Option(
+        None,
+        help="Epoch milliseconds used for timeforced action type.",
+    ),
+    dynamic: bool | None = typer.Option(
+        None,
+        "--dynamic/--no-dynamic",
+    ),
+    profile: str | None = typer.Option(None),
+    management_url: str | None = typer.Option(None),
+    username: str | None = typer.Option(None),
+    password: str | None = typer.Option(None, hide_input=True),
+    oidc_token: str | None = typer.Option(None, hide_input=True),
+    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
+) -> None:
+    """Create a rollout."""
+    client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
+    try:
+        created = client.create_rollout(
+            name=name,
+            distribution_set_id=distribution_set_id,
+            target_filter_query=target_filter_query,
+            description=description,
+            amount_groups=amount_groups,
+            action_type=action_type,
+            start_at=start_at,
+            forcetime=forcetime,
+            dynamic=dynamic,
+        )
+        _echo_object(created, output)
+    finally:
+        client.close()
+
+
 @deployment_app.command("get")
 def deployment_get(
     target_id: str,
@@ -713,6 +1040,79 @@ def deployment_get(
     client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
     try:
         _echo_object(client.get_target_assigned_distribution(target_id), output)
+    finally:
+        client.close()
+
+
+@deployment_app.command("history")
+def deployment_history(
+    target_id: str,
+    q: str | None = typer.Option(
+        None,
+        help="Optional FIQL filter (example: active==true).",
+    ),
+    sort: str = typer.Option(
+        "id:DESC",
+        help="Sort expression understood by hawkBit (example: id:DESC, createdAt:ASC).",
+    ),
+    profile: str | None = typer.Option(None),
+    management_url: str | None = typer.Option(None),
+    username: str | None = typer.Option(None),
+    password: str | None = typer.Option(None, hide_input=True),
+    oidc_token: str | None = typer.Option(None, hide_input=True),
+    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
+    limit: int = typer.Option(50, min=1),
+    offset: int = typer.Option(0, min=0),
+) -> None:
+    """Show action history for a target."""
+    client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
+    try:
+        _echo_list(
+            client.list_target_actions(target_id, limit=limit, offset=offset, q=q, sort=sort),
+            output,
+            ("id", "type", "active", "status", "rolloutName", "weight", "lastModifiedAt"),
+        )
+    finally:
+        client.close()
+
+
+@deployment_app.command("progress")
+def deployment_progress(
+    target_id: str,
+    action_id: int,
+    sort: str = typer.Option(
+        "id:DESC",
+        help="Sort expression understood by hawkBit (example: id:DESC, createdAt:ASC).",
+    ),
+    profile: str | None = typer.Option(None),
+    management_url: str | None = typer.Option(None),
+    username: str | None = typer.Option(None),
+    password: str | None = typer.Option(None, hide_input=True),
+    oidc_token: str | None = typer.Option(None, hide_input=True),
+    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
+    limit: int = typer.Option(50, min=1),
+    offset: int = typer.Option(0, min=0),
+) -> None:
+    """Show status/progress entries for one target action."""
+    client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
+    try:
+        action = client.get_target_action(target_id, action_id)
+        status = client.list_target_action_status(
+            target_id=target_id,
+            action_id=action_id,
+            limit=limit,
+            offset=offset,
+            sort=sort,
+        )
+        payload = {
+            "targetId": target_id,
+            "actionId": action_id,
+            "action": action,
+            "progress": status,
+        }
+        _echo_object(payload, output)
     finally:
         client.close()
 
@@ -849,6 +1249,7 @@ def main() -> None:
     elif len(sys.argv) == 2 and sys.argv[1] in {
         "config",
         "targets",
+        "target-filters",
         "distributions",
         "modules",
         "rollouts",

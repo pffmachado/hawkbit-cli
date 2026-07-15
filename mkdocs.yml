@@ -18,6 +18,7 @@ nav:
       - Overview: commands/index.md
       - Config: commands/config.md
       - Targets: commands/targets.md
+      - Target Filters: commands/target-filters.md
       - Distributions: commands/distributions.md
       - Modules: commands/modules.md
       - Rollouts: commands/rollouts.md
