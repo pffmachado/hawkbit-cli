@@ -547,3 +547,33 @@ def test_oidc_token_authentication_header() -> None:
         client.close()
 
     assert targets == []
+
+
+def test_list_software_modules_and_distributions_with_query() -> None:
+    seen: list[tuple[str, str | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, request.url.params.get("q")))
+        return httpx.Response(200, json={"content": [{"id": 1}]})
+
+    transport = httpx.MockTransport(handler)
+    client = httpx.Client(base_url="https://example.test", transport=transport)
+    api = HawkbitManagementClient(
+        base_url="https://example.test",
+        username="admin",
+        password="admin",
+        client=client,
+    )
+    try:
+        assert api.list_software_modules(q="name==my-app") == [{"id": 1}]
+        assert api.list_distributions(q="version==1.*") == [{"id": 1}]
+        api.list_software_modules()
+    finally:
+        api.close()
+        client.close()
+
+    assert seen == [
+        ("/rest/v1/softwaremodules", "name==my-app"),
+        ("/rest/v1/distributionsets", "version==1.*"),
+        ("/rest/v1/softwaremodules", None),
+    ]

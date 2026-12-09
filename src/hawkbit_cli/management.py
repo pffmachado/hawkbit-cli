@@ -152,8 +152,16 @@ class HawkbitManagementClient:
     def delete_target_filter(self, filter_id: int) -> dict[str, Any]:
         return self._delete(f"/rest/v1/targetfilters/{filter_id}")
 
-    def list_distributions(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
-        data = self._get("/rest/v1/distributionsets", params={"limit": limit, "offset": offset})
+    def list_distributions(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        q: str | None = None,
+    ) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {"limit": limit, "offset": offset}
+        if q:
+            params["q"] = q
+        data = self._get("/rest/v1/distributionsets", params=params)
         return self._extract_items(data)
 
     def delete_distribution_set(self, distribution_set_id: int) -> dict[str, Any]:
@@ -166,8 +174,16 @@ class HawkbitManagementClient:
         data = self._get(f"/rest/v1/distributionsets/{distribution_set_id}/assignedSM")
         return self._extract_items(data)
 
-    def list_software_modules(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
-        data = self._get("/rest/v1/softwaremodules", params={"limit": limit, "offset": offset})
+    def list_software_modules(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        q: str | None = None,
+    ) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {"limit": limit, "offset": offset}
+        if q:
+            params["q"] = q
+        data = self._get("/rest/v1/softwaremodules", params=params)
         return self._extract_items(data)
 
     def delete_software_module(self, software_module_id: int) -> dict[str, Any]:

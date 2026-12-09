@@ -1423,3 +1423,179 @@ def test_distributions_create_distribution_only(monkeypatch) -> None:
     assert payload["distributionSetId"] == 40
     assert payload["distributionSetName"] == "dist-only"
     assert payload["distributionSetVersion"] == "2.0.0"
+
+CREDENTIALS = [
+    "--management-url",
+    "https://mgmt.example.test",
+    "--username",
+    "admin",
+    "--password",
+    "admin",
+]
+
+
+class FakeModuleClient:
+    def __init__(self, *args, **kwargs) -> None:
+        self.created_sets: list[dict] = []
+        self.assigned: list[tuple[int, list[int]]] = []
+        FakeModuleClient.instance = self
+
+    def create_software_module(self, *, name, version, module_type, description="", vendor=""):
+        return {"id": 11, "name": name, "version": version, "type": module_type}
+
+    def upload_software_module_artifact(self, software_module_id, artifact_path, filename=None):
+        assert software_module_id == 11
+        return {"id": 21, "providedFilename": filename or artifact_path.name}
+
+    def create_distribution_set(
+        self,
+        *,
+        name,
+        version,
+        distribution_type,
+        description="",
+        required_migration_step=False,
+    ):
+        self.created_sets.append({"name": name, "version": version, "type": distribution_type})
+        return {"id": 31, "name": name, "version": version}
+
+    def assign_software_modules_to_distribution_set(self, distribution_set_id, software_module_ids):
+        self.assigned.append((distribution_set_id, software_module_ids))
+        return {}
+
+    def get_distribution_set(self, distribution_set_id):
+        return {"id": distribution_set_id, "name": "my-set", "version": "1.0", "complete": True}
+
+    def close(self) -> None:
+        return
+
+
+def test_modules_create_with_artifact(monkeypatch) -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        artifact = Path(tmpdir) / "app.bin"
+        artifact.write_bytes(b"app")
+        monkeypatch.setattr("hawkbit_cli.cli.HawkbitManagementClient", FakeModuleClient)
+        result = runner.invoke(
+            app,
+            [
+                "modules",
+                "create",
+                "--name",
+                "my-app",
+                "--version",
+                "1.0",
+                "--module-type",
+                "application",
+                "--artifact",
+                str(artifact),
+                *CREDENTIALS,
+            ],
+        )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["softwareModuleId"] == 11
+    assert payload["softwareModuleType"] == "application"
+    assert payload["artifactId"] == 21
+    assert payload["artifactFilename"] == "app.bin"
+
+
+def test_modules_create_upload_filename_requires_artifact() -> None:
+    result = runner.invoke(
+        app,
+        [
+            "modules",
+            "create",
+            "--name",
+            "my-app",
+            "--version",
+            "1.0",
+            "--upload-filename",
+            "x.bin",
+            *CREDENTIALS,
+        ],
+    )
+    assert result.exit_code != 0
+
+
+def test_distributions_create_with_existing_modules(monkeypatch) -> None:
+    monkeypatch.setattr("hawkbit_cli.cli.HawkbitManagementClient", FakeModuleClient)
+    result = runner.invoke(
+        app,
+        [
+            "distributions",
+            "create",
+            "--name",
+            "my-set",
+            "--version",
+            "1.0",
+            "--distribution-type",
+            "os_app",
+            "--module-id",
+            "5",
+            "--module-id",
+            "6",
+            *CREDENTIALS,
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["distributionSetId"] == 31
+    assert payload["softwareModuleIds"] == [5, 6]
+    assert payload["distributionSetComplete"] is True
+    assert FakeModuleClient.instance.created_sets[0]["type"] == "os_app"
+    assert FakeModuleClient.instance.assigned == [(31, [5, 6])]
+
+
+def test_distributions_create_full_flow_with_existing_modules(monkeypatch) -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        artifact = Path(tmpdir) / "os.bin"
+        artifact.write_bytes(b"os")
+        monkeypatch.setattr("hawkbit_cli.cli.HawkbitManagementClient", FakeModuleClient)
+        result = runner.invoke(
+            app,
+            [
+                "distributions",
+                "create",
+                "--module-name",
+                "my-os",
+                "--artifact",
+                str(artifact),
+                "--version",
+                "1.0",
+                "--distribution-type",
+                "os_app",
+                "--module-id",
+                "7",
+                *CREDENTIALS,
+            ],
+        )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["softwareModuleIds"] == [11, 7]
+    assert FakeModuleClient.instance.assigned == [(31, [11, 7])]
+
+
+def test_distributions_add_modules(monkeypatch) -> None:
+    monkeypatch.setattr("hawkbit_cli.cli.HawkbitManagementClient", FakeModuleClient)
+    result = runner.invoke(
+        app,
+        [
+            "distributions",
+            "add-modules",
+            "31",
+            "--module-id",
+            "8",
+            "--module-id",
+            "9",
+            *CREDENTIALS,
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["softwareModuleIds"] == [8, 9]
+    assert FakeModuleClient.instance.assigned == [(31, [8, 9])]
+
+
+def test_distributions_add_modules_requires_module_id() -> None:
+    result = runner.invoke(app, ["distributions", "add-modules", "31", *CREDENTIALS])
+    assert result.exit_code != 0

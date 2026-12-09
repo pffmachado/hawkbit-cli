@@ -60,7 +60,10 @@ hawkbit targets delete-inactive --by-inactive-flag --execute --profile default -
 hawkbit target-filters list --profile default -o table
 hawkbit target-filters create --name prod-filter --query 'name==prod-*'
 hawkbit distributions list --profile default
+hawkbit distributions list --query 'name==my-dist;version==1.*' --profile default
 hawkbit modules list --profile default
+hawkbit modules list --query 'name==my-app' --profile default
+hawkbit modules create --name my-app --version 1.0.0 --module-type application --artifact ./app.bin
 hawkbit modules delete <module-id> --profile default
 hawkbit rollouts list --profile default
 hawkbit rollouts create --name rollout-a --distribution-set-id 33 --target-filter-query 'name==prod-*'
@@ -71,6 +74,8 @@ hawkbit deployment assign <target-id> <distribution-id> --type forced
 hawkbit deployment assign <target-id> --module-name my-fw --artifact ./firmware-update.fw --version 1.0.0
 hawkbit deployment remove <target-id>
 hawkbit distributions create --name my-dist --version 1.0.0
+hawkbit distributions create --name my-dist --version 1.0.0 --distribution-type os_app --module-id 10 --module-id 11
+hawkbit distributions add-modules <distribution-id> --module-id 12
 hawkbit distributions delete <distribution-id>
 hawkbit distributions delete <distribution-id> --delete-modules
 ```
@@ -99,7 +104,8 @@ hawkbit targets list \
 `-o table` is available on all commands that return data (`config show`, `config path`,
 `config list`, `config current`, `targets list/get/delete-inactive`, `target-filters list/get/create/delete`,
 `distributions list`, `modules list`, `rollouts list/create`,
-`deployment get/history/progress/assign/remove`, `modules delete`, `distributions delete`).
+`deployment get/history/progress/assign/remove`, `modules create/delete`,
+`distributions create/add-modules/delete`).
 
 ### Default distribution flow
 
@@ -133,6 +139,27 @@ hawkbit distributions create \
   --artifact ./firmware-update.fw \
   --version 1.0.0
 ```
+
+### Distribution sets with several modules
+
+Create each software module (with its artifact) using `modules create`, then
+pass the module ids to `distributions create` with a repeatable `--module-id`.
+`--module-id` also works in full flow mode, adding existing modules next to the
+newly created one. Use `distributions add-modules` to extend an existing set.
+
+```bash
+hawkbit modules create --name my-os --version 1.0.0 --module-type os --artifact ./os.bin
+hawkbit modules create --name my-app --version 2.1.0 --module-type application --artifact ./app.bin
+hawkbit distributions create \
+  --name my-device \
+  --version 1.0.0 \
+  --distribution-type os_app \
+  --module-id <os-module-id> \
+  --module-id <app-module-id>
+```
+
+The distribution set type must allow the module types used (for example, the
+default `os_app` type allows one `os` module plus `application` modules).
 
 ## Environment variables
 
