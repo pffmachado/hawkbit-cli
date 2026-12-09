@@ -39,6 +39,16 @@ OPTIONAL_ARTIFACT_OPTION = typer.Option(
     dir_okay=False,
     readable=True,
 )
+OPTIONAL_MODULE_IDS_OPTION = typer.Option(
+    None,
+    "--module-id",
+    help="Existing software module id to add to the distribution set (repeatable).",
+)
+MODULE_IDS_OPTION = typer.Option(
+    ...,
+    "--module-id",
+    help="Software module id to add to the distribution set (repeatable).",
+)
 
 app = typer.Typer(
     help="hawkBit CLI client for Management API.",
@@ -345,6 +355,7 @@ def _run_distribution_create_full_flow(
     description: str,
     upload_filename: str | None,
     required_migration_step: bool,
+    extra_module_ids: Sequence[int] = (),
 ) -> dict[str, Any]:
     module = client.create_software_module(
         name=module_name,
@@ -376,7 +387,8 @@ def _run_distribution_create_full_flow(
             "Failed to create distribution set: missing distribution id in response."
         )
 
-    client.assign_software_modules_to_distribution_set(distribution_id, [module_id])
+    module_ids = [module_id, *extra_module_ids]
+    client.assign_software_modules_to_distribution_set(distribution_id, module_ids)
     distribution_after = client.get_distribution_set(distribution_id)
     return {
         "softwareModuleId": module_id,
@@ -388,6 +400,23 @@ def _run_distribution_create_full_flow(
         "distributionSetName": distribution_after.get("name", module_name),
         "distributionSetVersion": distribution_after.get("version", version),
         "distributionSetComplete": distribution_after.get("complete"),
+        "softwareModuleIds": module_ids,
+    }
+
+
+def _assign_modules_summary(
+    client: HawkbitManagementClient,
+    distribution_id: int,
+    module_ids: Sequence[int],
+) -> dict[str, Any]:
+    client.assign_software_modules_to_distribution_set(distribution_id, list(module_ids))
+    distribution_after = client.get_distribution_set(distribution_id)
+    return {
+        "distributionSetId": distribution_id,
+        "distributionSetName": distribution_after.get("name"),
+        "distributionSetVersion": distribution_after.get("version"),
+        "distributionSetComplete": distribution_after.get("complete"),
+        "softwareModuleIds": list(module_ids),
     }
 
 
@@ -768,12 +797,18 @@ def distributions_list(
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
     limit: int = typer.Option(50, min=1),
     offset: int = typer.Option(0, min=0),
+    query: str | None = typer.Option(
+        None,
+        "--query",
+        "-q",
+        help="FIQL filter, e.g. 'name==my-dist;version==1.*'.",
+    ),
 ) -> None:
     """List distribution sets."""
     client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
     try:
         _echo_list(
-            client.list_distributions(limit=limit, offset=offset),
+            client.list_distributions(limit=limit, offset=offset, q=query),
             output,
             ("id", "name", "version", "description", "createdBy", "lastModifiedAt"),
         )
@@ -799,6 +834,7 @@ def distributions_create(
     description: str = typer.Option("Created by hawkbit-cli create flow"),
     upload_filename: str | None = typer.Option(None),
     required_migration_step: bool = typer.Option(False),
+    module_id: list[int] | None = OPTIONAL_MODULE_IDS_OPTION,
     profile: str | None = typer.Option(None),
     management_url: str | None = typer.Option(None),
     username: str | None = typer.Option(None),
@@ -807,7 +843,12 @@ def distributions_create(
     verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
 ) -> None:
-    """Create a distribution set, or run full module+artifact+distribution flow."""
+    """Create a distribution set, or run full module+artifact+distribution flow.
+
+    Use '--module-id' (repeatable) to add existing software modules, e.g. to build
+    a set with an OS module and several application modules.
+    """
+    module_ids = module_id or []
     client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
     try:
         if artifact is None and name is None:
@@ -836,6 +877,7 @@ def distributions_create(
                     description=description,
                     upload_filename=upload_filename,
                     required_migration_step=required_migration_step,
+                    extra_module_ids=module_ids,
                 ),
                 output,
             )
@@ -848,6 +890,14 @@ def distributions_create(
             description=description,
             required_migration_step=required_migration_step,
         )
+        if module_ids:
+            distribution_id = distribution_after.get("id")
+            if not isinstance(distribution_id, int):
+                raise HawkbitCliError(
+                    "Failed to create distribution set: missing distribution id in response."
+                )
+            _echo_object(_assign_modules_summary(client, distribution_id, module_ids), output)
+            return
         summary = {
             "distributionSetId": distribution_after.get("id"),
             "distributionSetName": distribution_after.get("name", name),
@@ -855,6 +905,26 @@ def distributions_create(
             "distributionSetComplete": distribution_after.get("complete"),
         }
         _echo_object(summary, output)
+    finally:
+        client.close()
+
+
+@distributions_app.command("add-modules")
+def distributions_add_modules(
+    distribution_id: int,
+    module_id: list[int] = MODULE_IDS_OPTION,
+    profile: str | None = typer.Option(None),
+    management_url: str | None = typer.Option(None),
+    username: str | None = typer.Option(None),
+    password: str | None = typer.Option(None, hide_input=True),
+    oidc_token: str | None = typer.Option(None, hide_input=True),
+    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
+) -> None:
+    """Add existing software modules to a distribution set."""
+    client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
+    try:
+        _echo_object(_assign_modules_summary(client, distribution_id, module_id), output)
     finally:
         client.close()
 
@@ -916,15 +986,74 @@ def modules_list(
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
     limit: int = typer.Option(50, min=1),
     offset: int = typer.Option(0, min=0),
+    query: str | None = typer.Option(
+        None,
+        "--query",
+        "-q",
+        help="FIQL filter, e.g. 'name==my-module;version==1.*'.",
+    ),
 ) -> None:
     """List software modules."""
     client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
     try:
         _echo_list(
-            client.list_software_modules(limit=limit, offset=offset),
+            client.list_software_modules(limit=limit, offset=offset, q=query),
             output,
             ("id", "name", "version", "type", "vendor", "createdBy"),
         )
+    finally:
+        client.close()
+
+
+@modules_app.command("create")
+def modules_create(
+    name: str = typer.Option(..., help="Software module name."),
+    version: str = typer.Option(..., help="Software module version."),
+    module_type: str = typer.Option("os", help="Software module type key."),
+    vendor: str = typer.Option("hawkbit-cli"),
+    description: str = typer.Option("Created by hawkbit-cli"),
+    artifact: Path | None = OPTIONAL_ARTIFACT_OPTION,
+    upload_filename: str | None = typer.Option(None),
+    profile: str | None = typer.Option(None),
+    management_url: str | None = typer.Option(None),
+    username: str | None = typer.Option(None),
+    password: str | None = typer.Option(None, hide_input=True),
+    oidc_token: str | None = typer.Option(None, hide_input=True),
+    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
+) -> None:
+    """Create a software module, optionally uploading an artifact to it."""
+    if upload_filename is not None and artifact is None:
+        raise HawkbitCliError("'--upload-filename' requires '--artifact'.")
+    client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
+    try:
+        module = client.create_software_module(
+            name=name,
+            version=version,
+            module_type=module_type,
+            description=description,
+            vendor=vendor,
+        )
+        module_id = module.get("id")
+        if not isinstance(module_id, int):
+            raise HawkbitCliError(
+                "Failed to create software module: missing module id in response."
+            )
+        payload: dict[str, Any] = {
+            "softwareModuleId": module_id,
+            "softwareModuleName": module.get("name", name),
+            "softwareModuleVersion": module.get("version", version),
+            "softwareModuleType": module.get("type", module_type),
+        }
+        if artifact is not None:
+            artifact_info = client.upload_software_module_artifact(
+                software_module_id=module_id,
+                artifact_path=artifact,
+                filename=upload_filename,
+            )
+            payload["artifactId"] = artifact_info.get("id")
+            payload["artifactFilename"] = artifact_info.get("providedFilename", artifact.name)
+        _echo_object(payload, output)
     finally:
         client.close()
 

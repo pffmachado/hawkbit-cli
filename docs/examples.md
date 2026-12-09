@@ -77,7 +77,26 @@ hawkbit distributions delete 200 -o table
 hawkbit distributions delete 200 --delete-modules -o table
 ```
 
-## Example 8: OIDC token authentication
+## Example 8: Distribution set with several modules
+
+```bash
+hawkbit modules create --name my-os --version 1.0.0 --module-type os \
+  --artifact ./os.bin -o table
+hawkbit modules create --name my-app --version 2.1.0 --module-type application \
+  --artifact ./app.bin -o table
+hawkbit distributions create --name my-device --version 1.0.0 \
+  --distribution-type os_app --module-id 100 --module-id 101 -o table
+hawkbit deployment assign target-001 <distribution-id> --type forced -o table
+```
+
+Reuse a module that is already uploaded:
+
+```bash
+hawkbit modules list --query 'name==my-app;version==2.1.0' -o table
+hawkbit distributions add-modules <distribution-id> --module-id 101 -o table
+```
+
+## Example 9: OIDC token authentication
 
 ```bash
 hawkbit targets list \
