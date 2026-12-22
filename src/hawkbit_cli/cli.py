@@ -563,6 +563,28 @@ def targets_get(
         client.close()
 
 
+@targets_app.command("delete")
+def targets_delete(
+    target_id: str,
+    profile: str | None = typer.Option(None),
+    management_url: str | None = typer.Option(None),
+    username: str | None = typer.Option(None),
+    password: str | None = typer.Option(None, hide_input=True),
+    oidc_token: str | None = typer.Option(None, hide_input=True),
+    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
+) -> None:
+    """Delete a target by controller id, with its action history."""
+    client = _build_client(profile, management_url, username, password, verify_ssl, oidc_token)
+    try:
+        result = client.delete_target(target_id)
+        payload = {"controllerId": target_id, "deleted": True}
+        payload.update(result)
+        _echo_object(payload, output)
+    finally:
+        client.close()
+
+
 @targets_app.command("delete-inactive")
 def targets_delete_inactive(
     months: int = typer.Option(0, min=0),
