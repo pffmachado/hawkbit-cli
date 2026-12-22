@@ -1599,3 +1599,12 @@ def test_distributions_add_modules(monkeypatch) -> None:
 def test_distributions_add_modules_requires_module_id() -> None:
     result = runner.invoke(app, ["distributions", "add-modules", "31", *CREDENTIALS])
     assert result.exit_code != 0
+
+
+def test_connection_options_are_grouped_in_help() -> None:
+    result = runner.invoke(app, ["targets", "list", "--help"], env={"COLUMNS": "200"})
+    assert result.exit_code == 0
+    options_part, _, connection_part = result.stdout.partition("Connection")
+    assert "--management-url" in connection_part
+    assert "--management-url" not in options_part
+    assert "--limit" in options_part

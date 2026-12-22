@@ -50,6 +50,41 @@ MODULE_IDS_OPTION = typer.Option(
     help="Software module id to add to the distribution set (repeatable).",
 )
 
+CONNECTION_PANEL = "Connection"
+PROFILE_OPTION = typer.Option(
+    None,
+    help="Saved profile to use (see 'hawkbit config').",
+    rich_help_panel=CONNECTION_PANEL,
+)
+MANAGEMENT_URL_OPTION = typer.Option(
+    None,
+    help="hawkBit server URL (or env HAWKBIT_MANAGEMENT_URL).",
+    rich_help_panel=CONNECTION_PANEL,
+)
+USERNAME_OPTION = typer.Option(
+    None,
+    help="Management API user (or env HAWKBIT_USERNAME).",
+    rich_help_panel=CONNECTION_PANEL,
+)
+PASSWORD_OPTION = typer.Option(
+    None,
+    hide_input=True,
+    help="Management API password (or env HAWKBIT_PASSWORD).",
+    rich_help_panel=CONNECTION_PANEL,
+)
+OIDC_TOKEN_OPTION = typer.Option(
+    None,
+    hide_input=True,
+    help="OIDC bearer token, instead of user and password (or env HAWKBIT_OIDC_TOKEN).",
+    rich_help_panel=CONNECTION_PANEL,
+)
+VERIFY_SSL_OPTION = typer.Option(
+    None,
+    "--verify-ssl/--no-verify-ssl",
+    help="Check the server TLS certificate (or env HAWKBIT_VERIFY_SSL).",
+    rich_help_panel=CONNECTION_PANEL,
+)
+
 app = typer.Typer(
     help="hawkBit CLI client for Management API.",
     context_settings=HELP_CONTEXT,
@@ -511,12 +546,12 @@ def config_list(
 
 @targets_app.command("list")
 def targets_list(
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
     limit: int = typer.Option(50, min=1),
     offset: int = typer.Option(0, min=0),
@@ -547,12 +582,12 @@ def targets_list(
 @targets_app.command("get")
 def targets_get(
     target_id: str,
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
 ) -> None:
     """Get detailed information for a single target."""
@@ -583,12 +618,12 @@ def targets_delete_inactive(
         "--dry-run/--execute",
         help="Preview matched targets without deleting them.",
     ),
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
     page_size: int = typer.Option(200, min=1),
 ) -> None:
@@ -693,12 +728,12 @@ def target_filters_list(
         None,
         help="Optional sort expression (example: id:DESC).",
     ),
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
     limit: int = typer.Option(50, min=1),
     offset: int = typer.Option(0, min=0),
@@ -725,12 +760,12 @@ def target_filters_list(
 @target_filters_app.command("get")
 def target_filters_get(
     filter_id: int,
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
 ) -> None:
     """Get a target filter by id."""
@@ -745,12 +780,12 @@ def target_filters_get(
 def target_filters_create(
     name: str = typer.Option(...),
     query: str = typer.Option(...),
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
 ) -> None:
     """Create a target filter."""
@@ -767,12 +802,12 @@ def target_filters_create(
 @target_filters_app.command("delete")
 def target_filters_delete(
     filter_id: int,
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
 ) -> None:
     """Delete a target filter by id."""
@@ -788,12 +823,12 @@ def target_filters_delete(
 
 @distributions_app.command("list")
 def distributions_list(
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
     limit: int = typer.Option(50, min=1),
     offset: int = typer.Option(0, min=0),
@@ -835,12 +870,12 @@ def distributions_create(
     upload_filename: str | None = typer.Option(None),
     required_migration_step: bool = typer.Option(False),
     module_id: list[int] | None = OPTIONAL_MODULE_IDS_OPTION,
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
 ) -> None:
     """Create a distribution set, or run full module+artifact+distribution flow.
@@ -913,12 +948,12 @@ def distributions_create(
 def distributions_add_modules(
     distribution_id: int,
     module_id: list[int] = MODULE_IDS_OPTION,
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
 ) -> None:
     """Add existing software modules to a distribution set."""
@@ -937,12 +972,12 @@ def distributions_delete(
         "--delete-modules/--keep-modules",
         help="Also delete software modules currently associated to this distribution.",
     ),
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
 ) -> None:
     """Delete a distribution set by id."""
@@ -977,12 +1012,12 @@ def distributions_delete(
 
 @modules_app.command("list")
 def modules_list(
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
     limit: int = typer.Option(50, min=1),
     offset: int = typer.Option(0, min=0),
@@ -1014,12 +1049,12 @@ def modules_create(
     description: str = typer.Option("Created by hawkbit-cli"),
     artifact: Path | None = OPTIONAL_ARTIFACT_OPTION,
     upload_filename: str | None = typer.Option(None),
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
 ) -> None:
     """Create a software module, optionally uploading an artifact to it."""
@@ -1061,12 +1096,12 @@ def modules_create(
 @modules_app.command("delete")
 def modules_delete(
     module_id: int,
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
 ) -> None:
     """Delete a software module by id."""
@@ -1082,12 +1117,12 @@ def modules_delete(
 
 @rollouts_app.command("list")
 def rollouts_list(
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
     limit: int = typer.Option(50, min=1),
     offset: int = typer.Option(0, min=0),
@@ -1127,12 +1162,12 @@ def rollouts_create(
         None,
         "--dynamic/--no-dynamic",
     ),
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
 ) -> None:
     """Create a rollout."""
@@ -1157,12 +1192,12 @@ def rollouts_create(
 @deployment_app.command("get")
 def deployment_get(
     target_id: str,
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
 ) -> None:
     """Show the distribution assignment for a target."""
@@ -1184,12 +1219,12 @@ def deployment_history(
         "id:DESC",
         help="Sort expression understood by hawkBit (example: id:DESC, createdAt:ASC).",
     ),
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
     limit: int = typer.Option(50, min=1),
     offset: int = typer.Option(0, min=0),
@@ -1214,12 +1249,12 @@ def deployment_progress(
         "id:DESC",
         help="Sort expression understood by hawkBit (example: id:DESC, createdAt:ASC).",
     ),
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
     limit: int = typer.Option(50, min=1),
     offset: int = typer.Option(0, min=0),
@@ -1265,12 +1300,12 @@ def deployment_assign(
     description: str = typer.Option("Created by hawkbit-cli deployment assign flow"),
     upload_filename: str | None = typer.Option(None),
     required_migration_step: bool = typer.Option(False),
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
 ) -> None:
     """Assign a distribution set to a target (optionally with create-and-assign full flow)."""
@@ -1337,12 +1372,12 @@ def deployment_assign(
 @deployment_app.command("remove")
 def deployment_remove(
     target_id: str,
-    profile: str | None = typer.Option(None),
-    management_url: str | None = typer.Option(None),
-    username: str | None = typer.Option(None),
-    password: str | None = typer.Option(None, hide_input=True),
-    oidc_token: str | None = typer.Option(None, hide_input=True),
-    verify_ssl: bool | None = typer.Option(None, "--verify-ssl/--no-verify-ssl"),
+    profile: str | None = PROFILE_OPTION,
+    management_url: str | None = MANAGEMENT_URL_OPTION,
+    username: str | None = USERNAME_OPTION,
+    password: str | None = PASSWORD_OPTION,
+    oidc_token: str | None = OIDC_TOKEN_OPTION,
+    verify_ssl: bool | None = VERIFY_SSL_OPTION,
     output: Literal["json", "table"] = typer.Option("json", "--output", "-o"),
 ) -> None:
     """Remove a target's current distribution assignment."""
