@@ -55,6 +55,7 @@ After this, `hawkbit targets list` automatically uses the active profile
 ```bash
 hawkbit targets list --profile default
 hawkbit targets get <target-id> --profile default -o table
+hawkbit targets create <controller-id> --profile default -o table
 hawkbit targets delete-inactive --days 30 --dry-run --profile default -o table
 hawkbit targets delete-inactive --by-inactive-flag --execute --profile default -o table
 hawkbit target-filters list --profile default -o table
@@ -102,7 +103,7 @@ hawkbit targets list \
 ```
 
 `-o table` is available on all commands that return data (`config show`, `config path`,
-`config list`, `config current`, `targets list/get/delete-inactive`, `target-filters list/get/create/delete`,
+`config list`, `config current`, `targets list/get/create/delete-inactive`, `target-filters list/get/create/delete`,
 `distributions list`, `modules list`, `rollouts list/create`,
 `deployment get/history/progress/assign/remove`, `modules create/delete`,
 `distributions create/add-modules/delete`).

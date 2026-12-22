@@ -121,6 +121,27 @@ class HawkbitManagementClient:
     def get_target(self, target_id: str) -> dict[str, Any]:
         return self._get(f"/rest/v1/targets/{target_id}")
 
+    def create_target(
+        self,
+        *,
+        controller_id: str,
+        name: str | None = None,
+        description: str | None = None,
+        security_token: str | None = None,
+        group: str | None = None,
+        target_type_id: int | None = None,
+    ) -> dict[str, Any]:
+        # hawkBit generates the security token when none is given
+        target: dict[str, Any] = {"controllerId": controller_id, "name": name or controller_id}
+        optional = {
+            "description": description,
+            "securityToken": security_token,
+            "group": group,
+            "targetType": target_type_id,
+        }
+        target.update({key: value for key, value in optional.items() if value is not None})
+        return self._first_item(self._post("/rest/v1/targets", [target]))
+
     def delete_target(self, target_id: str) -> dict[str, Any]:
         return self._delete(f"/rest/v1/targets/{target_id}")
 
