@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import httpx
@@ -577,3 +578,70 @@ def test_list_software_modules_and_distributions_with_query() -> None:
         ("/rest/v1/distributionsets", "version==1.*"),
         ("/rest/v1/softwaremodules", None),
     ]
+
+
+def test_create_target_lets_hawkbit_generate_the_token() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url.path == "/rest/v1/targets"
+        payload = json.loads(request.content)
+        assert payload == [{"controllerId": "dev-1", "name": "dev-1"}]
+        return httpx.Response(
+            201,
+            json=[{"controllerId": "dev-1", "name": "dev-1", "securityToken": "generated"}],
+        )
+
+    transport = httpx.MockTransport(handler)
+    client = httpx.Client(base_url="https://example.test", transport=transport)
+    api = HawkbitManagementClient(
+        base_url="https://example.test",
+        username="admin",
+        password="admin",
+        client=client,
+    )
+    try:
+        created = api.create_target(controller_id="dev-1")
+    finally:
+        api.close()
+        client.close()
+
+    assert created["securityToken"] == "generated"
+
+
+def test_create_target_with_all_fields() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        assert payload == [
+            {
+                "controllerId": "dev-1",
+                "name": "Device 1",
+                "description": "lab bench",
+                "securityToken": "secret",
+                "group": "europe/site-a",
+                "targetType": 3,
+            }
+        ]
+        return httpx.Response(201, json=payload)
+
+    transport = httpx.MockTransport(handler)
+    client = httpx.Client(base_url="https://example.test", transport=transport)
+    api = HawkbitManagementClient(
+        base_url="https://example.test",
+        username="admin",
+        password="admin",
+        client=client,
+    )
+    try:
+        created = api.create_target(
+            controller_id="dev-1",
+            name="Device 1",
+            description="lab bench",
+            security_token="secret",
+            group="europe/site-a",
+            target_type_id=3,
+        )
+    finally:
+        api.close()
+        client.close()
+
+    assert created["name"] == "Device 1"

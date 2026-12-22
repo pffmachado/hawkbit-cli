@@ -1599,3 +1599,62 @@ def test_distributions_add_modules(monkeypatch) -> None:
 def test_distributions_add_modules_requires_module_id() -> None:
     result = runner.invoke(app, ["distributions", "add-modules", "31", *CREDENTIALS])
     assert result.exit_code != 0
+
+
+def test_targets_create(monkeypatch) -> None:
+    class FakeManagementClient:
+        def __init__(
+            self,
+            base_url: str,
+            username: str,
+            password: str,
+            verify_ssl: bool = True,
+            timeout: float = 20.0,
+            client=None,
+        ) -> None:
+            assert base_url == "https://mgmt.example.test"
+
+        def create_target(
+            self,
+            *,
+            controller_id: str,
+            name: str | None,
+            description: str | None,
+            security_token: str | None,
+            group: str | None,
+            target_type_id: int | None,
+        ):
+            assert controller_id == "dev-1"
+            assert name == "Device 1"
+            assert description is None
+            assert security_token is None
+            assert group == "europe/site-a"
+            assert target_type_id is None
+            return {"controllerId": controller_id, "name": name, "securityToken": "generated"}
+
+        def close(self) -> None:
+            return
+
+    monkeypatch.setattr("hawkbit_cli.cli.HawkbitManagementClient", FakeManagementClient)
+    result = runner.invoke(
+        app,
+        [
+            "targets",
+            "create",
+            "dev-1",
+            "--name",
+            "Device 1",
+            "--group",
+            "europe/site-a",
+            "--management-url",
+            "https://mgmt.example.test",
+            "--username",
+            "admin",
+            "--password",
+            "admin",
+        ],
+    )
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert payload["controllerId"] == "dev-1"
+    assert payload["securityToken"] == "generated"
