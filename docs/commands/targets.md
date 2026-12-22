@@ -6,6 +6,7 @@
 |---|---|
 | `hawkbit targets list` | Retrieves targets from hawkBit, with optional pagination. |
 | `hawkbit targets get <target-id>` | Retrieves full details of one target. |
+| `hawkbit targets delete <target-id>` | Deletes one target and its action history. |
 | `hawkbit targets delete-inactive` | Deletes targets inactive for a duration (`--months`, `--days`, `--hours`). |
 
 ## `targets list`
@@ -30,6 +31,16 @@ Purpose: inspect a single target in detail (metadata and state).
 
 ```bash
 hawkbit targets get <target-id> -o table
+```
+
+## `targets delete`
+
+Purpose: remove one target, for example a decommissioned device. Its action
+history is deleted with it, and the device is no longer accepted until its
+target is created again.
+
+```bash
+hawkbit targets delete <target-id> -o table
 ```
 
 ## `targets delete-inactive`

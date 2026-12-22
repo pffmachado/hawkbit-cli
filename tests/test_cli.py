@@ -1599,3 +1599,44 @@ def test_distributions_add_modules(monkeypatch) -> None:
 def test_distributions_add_modules_requires_module_id() -> None:
     result = runner.invoke(app, ["distributions", "add-modules", "31", *CREDENTIALS])
     assert result.exit_code != 0
+
+
+def test_targets_delete(monkeypatch) -> None:
+    class FakeManagementClient:
+        def __init__(
+            self,
+            base_url: str,
+            username: str,
+            password: str,
+            verify_ssl: bool = True,
+            timeout: float = 20.0,
+            client=None,
+        ) -> None:
+            assert base_url == "https://mgmt.example.test"
+
+        def delete_target(self, target_id: str):
+            assert target_id == "dev-1"
+            return {}
+
+        def close(self) -> None:
+            return
+
+    monkeypatch.setattr("hawkbit_cli.cli.HawkbitManagementClient", FakeManagementClient)
+    result = runner.invoke(
+        app,
+        [
+            "targets",
+            "delete",
+            "dev-1",
+            "--management-url",
+            "https://mgmt.example.test",
+            "--username",
+            "admin",
+            "--password",
+            "admin",
+        ],
+    )
+    assert result.exit_code == 0
+    payload = json.loads(result.stdout)
+    assert payload["controllerId"] == "dev-1"
+    assert payload["deleted"] is True
